@@ -149,30 +149,14 @@ public final class CollisionCulling {
             (int) dynamicMargin
         );
 
-        // Si NO está visible (fuera del área con margen), skip collision
         return !isVisible;
     }
 
-    /**
-     * Variante sin deltaTime (usa margen por defecto).
-     * @deprecated Usar la versión con deltaTime para margen dinámico correcto.
-     */
     @Deprecated
     public static boolean shouldSkipCollision(GameObjects obj, GameCamera camera) {
-        return shouldSkipCollision(obj, camera, 1.0 / 60.0);  // Asume 60fps
+        return shouldSkipCollision(obj, camera, 1.0 / 60.0);
     }
 
-    /**
-     * Variante que acepta posición y tamaño directamente.
-     * Útil cuando los bounds ya fueron calculados.
-     *
-     * @param worldX posición X en el mundo
-     * @param worldY posición Y en el mundo
-     * @param width  ancho del collider
-     * @param height alto del collider
-     * @param camera cámara activa
-     * @return true si está fuera del área relevante
-     */
     public static boolean isOutsideCollisionArea(double worldX, double worldY,
                                                   double width, double height,
                                                   GameCamera camera) {

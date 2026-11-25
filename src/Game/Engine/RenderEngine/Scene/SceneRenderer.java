@@ -102,15 +102,13 @@ public class SceneRenderer {
         List<GameObjects> visibleObjects;
 
         if (!chunkStorage.isEmpty()) {
-            // Mundo con chunks: chunks visibles del storage + todos los dinámicos globales
             visibleObjects = renderRegion.getVisibleObjectsFromStorage(
-                camera.getVirtualWidth(),
-                camera.getVirtualHeight(),
+                virtualWidth,
+                virtualHeight,
                 chunkStorage,
                 dynamics
             );
         } else {
-            // Sin chunks aún: solo entidades dinámicas globales
             visibleObjects = new java.util.ArrayList<>(dynamics.getAll());
         }
 
@@ -146,8 +144,8 @@ public class SceneRenderer {
         List<GameObjects> visibleObjects;
         if (!world.getChunkStorage().isEmpty()) {
             visibleObjects = renderRegion.getVisibleObjectsFromStorage(
-                camera.getVirtualWidth(),
-                camera.getVirtualHeight(),
+                virtualWidth,
+                virtualHeight,
                 world.getChunkStorage(),
                 world.getDynamicEntityRegistry()
             );

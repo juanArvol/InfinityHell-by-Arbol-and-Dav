@@ -55,7 +55,6 @@ import java.util.List;
  * PILLARBOX     → min(realW/vW, realH/vH), vpW/vpH truncados (NO round).
  * FREE_SCALE    → igual que FIT.
  * INTEGER_SCALE → floor(min(realW/vW, realH/vH)), mínimo 1.
- * PIXEL_PERFECT → igual que INTEGER_SCALE, clamp a 1 si canvas < virtual.
  * STRETCH       → escala independiente en X e Y; sin barras.
  *
  * ──────────────────────────────────────────────────────────────────────────
@@ -99,8 +98,6 @@ public final class ViewportCalculator {
                 calcFit(virtualW, virtualH, realW, realH, fillColor);
             case INTEGER_SCALE ->
                 calcIntegerScale(virtualW, virtualH, realW, realH, fillColor);
-            case PIXEL_PERFECT ->
-                calcPixelPerfect(virtualW, virtualH, realW, realH, fillColor);
             case STRETCH ->
                 calcStretch(virtualW, virtualH, realW, realH);
         };
@@ -147,18 +144,6 @@ public final class ViewportCalculator {
         int vpH  = vH * scale;
         int offX = (rW - vpW) / 2;
         int offY = (rH - vpH) / 2;
-        List<FillArea> areas = buildFillAreas(offX, offY, vpW, vpH, rW, rH, fill);
-        return new ViewportInfo(offX, offY, vpW, vpH, (float) scale, rW, rH, vW, vH, areas);
-    }
-
-    private static ViewportInfo calcPixelPerfect(int vW, int vH, int rW, int rH, Color fill) {
-        int scale = (rW < vW || rH < vH)
-            ? 1
-            : Math.min(Math.max(1, rW / vW), Math.max(1, rH / vH));
-        int vpW  = vW * scale;
-        int vpH  = vH * scale;
-        int offX = Math.max(0, (rW - vpW) / 2);
-        int offY = Math.max(0, (rH - vpH) / 2);
         List<FillArea> areas = buildFillAreas(offX, offY, vpW, vpH, rW, rH, fill);
         return new ViewportInfo(offX, offY, vpW, vpH, (float) scale, rW, rH, vW, vH, areas);
     }

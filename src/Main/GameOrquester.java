@@ -2,6 +2,7 @@ package Main;
 
 import Display.Background.SolidColorBackground;
 import Display.Managers.DisplayManager;
+import Display.Settings.DisplayDetector;
 import Display.Settings.DisplaySettings;
 import Display.Settings.ResolutionManager;
 import Display.Settings.ScalingMode;
@@ -16,6 +17,7 @@ import Main.States.SettingsState;
 import Main.States.StateManager;
 import Sprites.Assets;
 import java.awt.Color;
+import java.util.List;
 
 /**
  * Orquestador del juego.
@@ -96,16 +98,46 @@ public class GameOrquester {
 
         // ── 3. Resolution Manager ─────────────────────────────────────────────
         // Crear ANTES del DisplayManager para pasarlo en el constructor
-        ResolutionManager resolutionManager = new ResolutionManager(
-            new Resolution(1280, 720),  // Resolución inicial fullscreen
-            new Resolution(1280, 720)   // Resolución inicial windowed
+        // Detectar resolución nativa del monitor
+        Resolution nativeRes = DisplayDetector.getPrimaryNativeResolution();
+        
+        // Verificar si la nativa está en la lista predefinida
+        List<Resolution> predefinedResolutions = List.of(
+            new Resolution(640, 360),
+            new Resolution(960, 540),
+            new Resolution(1280, 720),
+            new Resolution(1920, 1080),
+            new Resolution(2560, 1440),
+            new Resolution(3840, 2160)
         );
+        
+        boolean nativeIsStandard = false;
+        for (Resolution res : predefinedResolutions) {
+            if (res.width == nativeRes.width && res.height == nativeRes.height) {
+                nativeIsStandard = true;
+                break;
+            }
+        }
+        
+        // Si la nativa NO es estándar, usarla como inicial
+        // Si es estándar, usar 720p
+        Resolution initialRes = nativeIsStandard 
+            ? new Resolution(1280, 720)  // Estándar: usar 720p
+            : nativeRes;                  // No estándar: usar nativa
+        
+        ResolutionManager resolutionManager = new ResolutionManager(
+            initialRes,  // Fullscreen: nativa si no es estándar
+            initialRes   // Windowed: nativa si no es estándar
+        );
+        
+        // Obtener la resolución que se usará
+        Resolution initialResolution = resolutionManager.getCurrentResolution();
 
         // ── 4. Display ────────────────────────────────────────────────────────
         DisplaySettings settings = DisplaySettings.builder()
-            .virtualResolution(1280, 720)
+            .virtualResolution(initialResolution.width, initialResolution.height)
             .windowTitle("Infinity Hell")
-            .windowedSize(1280, 720)
+            .windowedSize(initialResolution.width, initialResolution.height)
             .startFullscreen(true)
             .monitorIndex(0)
             // ScalingMode.FIT: Escala el juego para que quepa completamente en la ventana
@@ -116,7 +148,7 @@ public class GameOrquester {
             .useInterpolation(false)
             .targetFps(0)
             .fillColor(Color.BLACK)
-            .background(SolidColorBackground.WHITE)
+            .background(SolidColorBackground.WHITE)  // ✅ WHITE por defecto (configurable desde settings)
             .build();
 
         display = new DisplayManager(settings, resolutionManager);

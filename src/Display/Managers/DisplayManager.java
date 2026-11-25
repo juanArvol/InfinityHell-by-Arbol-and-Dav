@@ -344,6 +344,37 @@ public final class DisplayManager {
     // ── Cambio de resolución ──────────────────────────────────────────────────
 
     /**
+     * Redimensiona la ventana sin cambiar la resolución virtual del juego.
+     * Esto permite cambiar la calidad de renderizado sin afectar el FOV.
+     * 
+     * Solo tiene efecto en modo windowed. En fullscreen no hace nada.
+     * 
+     * @param width nuevo ancho de la ventana
+     * @param height nuevo alto de la ventana
+     */
+    public void requestResizeWindow(int width, int height) {
+        // Solo aplicar en modo windowed
+        if (currentState != null && !currentState.mode.isFullscreen()) {
+            backend.requestResizeWindowedCanvas(width, height);
+            LOG.info("DisplayManager: window resize requested to " + width + "×" + height);
+        } else {
+            LOG.fine("DisplayManager: window resize ignored (in fullscreen mode)");
+        }
+    }
+
+    /**
+     * Cambia la resolución de RENDERIZADO sin afectar el FOV del juego.
+     * Esto cambia el tamaño del framebuffer (calidad) pero mantiene el FOV fijo.
+     * 
+     * @param width nuevo ancho de renderizado
+     * @param height nuevo alto de renderizado
+     */
+    public void requestChangeRenderResolution(int width, int height) {
+        enqueue(new DisplayCommand.ChangeRenderResolution(width, height));
+        LOG.info("DisplayManager: render resolution change requested to " + width + "×" + height);
+    }
+
+    /**
      * Cambia la resolución virtual del juego.
      * 
      * En fullscreen: aplica la nueva resolución y usa barras de relleno si no coincide
@@ -377,16 +408,49 @@ public final class DisplayManager {
             return;
         }
         
+        LOG.info("DisplayManager: scaling mode change requested from " + currentScalingMode + " to " + newMode);
+        
         currentScalingMode = newMode;
         viewportManager.setScalingMode(newMode);
         surfacePublisher.setScalingMode(newMode);
+        
+        LOG.info("DisplayManager: ViewportManager and SurfacePublisher updated to " + newMode);
         
         // Forzar reconstrucción del viewport
         DisplaySnapshot snapshot = backend.getLastSnapshot();
         if (snapshot != null && snapshot.hasValidDimensions()) {
             viewportManager.onResize(snapshot.canvasWidth(), snapshot.canvasHeight());
             enqueue(new DisplayCommand.RecreateBufferStrategy());
+            LOG.info("DisplayManager: viewport recalculated and BufferStrategy recreation enqueued");
         }
+    }
+    
+    /**
+     * Cambia el color de relleno de las barras letterbox/pillarbox.
+     * 
+     * @param newColor nuevo color de relleno
+     */
+    public void requestChangeFillColor(java.awt.Color newColor) {
+        if (newColor == null) {
+            LOG.warning("DisplayManager.requestChangeFillColor: null color ignored");
+            return;
+        }
+        
+        enqueue(new DisplayCommand.ChangeFillColor(newColor));
+    }
+    
+    /**
+     * Cambia el color de fondo del framebuffer virtual.
+     * 
+     * @param newColor nuevo color de fondo
+     */
+    public void requestChangeBackgroundColor(java.awt.Color newColor) {
+        if (newColor == null) {
+            LOG.warning("DisplayManager.requestChangeBackgroundColor: null color ignored");
+            return;
+        }
+        
+        enqueue(new DisplayCommand.ChangeBackgroundColor(newColor));
     }
 
     /**

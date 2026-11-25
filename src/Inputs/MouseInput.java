@@ -107,6 +107,11 @@ public class MouseInput implements MouseListener, MouseMotionListener, MouseWhee
 
     /** Y del ratón en coordenadas virtuales del juego. Thread-safe: volatile. */
     public volatile float mouseVirtualY;
+    
+    // ─── Estado de scroll (rueda del mouse) ───────────────────────────────────
+    
+    /** Acumulador de rotación de rueda del mouse. Se limpia en cada flushEvents(). */
+    private int wheelRotation = 0;
 
     // ─── Estado continuo de botones indexado por stateKey ─────────────────────
 
@@ -140,6 +145,14 @@ public class MouseInput implements MouseListener, MouseMotionListener, MouseWhee
     public boolean getInstanceButtonState(String stateKey) {
         Boolean v = buttonStateMap.get(stateKey);
         return v != null && v;
+    }
+    
+    /**
+     * Obtiene la rotación acumulada de la rueda del mouse desde el último flushEvents().
+     * Valores negativos = scroll hacia arriba, positivos = scroll hacia abajo.
+     */
+    public int getWheelRotation() {
+        return wheelRotation;
     }
 
     // ─── Viewport ─────────────────────────────────────────────────────────────
@@ -241,6 +254,9 @@ public class MouseInput implements MouseListener, MouseMotionListener, MouseWhee
      * El procesamiento ocurre fuera del lock.
      */
     public void flushEvents() {
+        // Resetear acumulador de scroll al inicio del frame
+        wheelRotation = 0;
+        
         final int capturedWriteIdx;
         synchronized (queueLock) {
             capturedWriteIdx = writeIdx;
@@ -276,6 +292,10 @@ public class MouseInput implements MouseListener, MouseMotionListener, MouseWhee
                     }
                 }
                 case SCROLL -> {
+                    // Acumular scroll para consulta directa
+                    wheelRotation += ev.scrollDelta;
+                    
+                    // Notificar a listeners
                     for (MouseActionListener l : listeners) {
                         l.onScroll(ev.scrollDelta);
                     }

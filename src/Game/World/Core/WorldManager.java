@@ -457,7 +457,6 @@ public class WorldManager {
         GameCamera camera = cameraSystem.getCamera();
 
         // Construir ChunkStorage compuesto con todos los chunks del cache
-        // para que el renderer vea estáticos de chunks vecinos al borde.
         Game.World.Chunk.ChunkStorage compositeStorage = buildCompositeChunkStorage();
 
         renderer.drawGlobal(
@@ -471,7 +470,6 @@ public class WorldManager {
         renderTimer.stop();
 
         // ── HRFC — Profiling Infrastructure ───────────────────────────────
-        // Actualizar frameTimeMs en el profile más reciente
         Game.Engine.Profiling.ProfilingConfig profilingConfig = 
             Game.Engine.Profiling.ProfilingConfig.getInstance();
         if (profilingConfig.isEnabled()) {

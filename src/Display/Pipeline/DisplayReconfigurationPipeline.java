@@ -4,6 +4,7 @@ import Display.Backend.AwtWindowBackend;
 import Display.Backend.DisplaySnapshot;
 import Display.Backend.SnapshotValidator;
 import Display.Background.DisplayBackground;
+import Display.Background.SolidColorBackground;
 import Display.Commands.DisplayCommand;
 import Display.Commands.DisplayCommandQueue;
 import Display.Managers.FullscreenManager;
@@ -18,6 +19,7 @@ import Display.Surface.SurfacePublisher;
 import Display.Transition.DisplayTransitionMachine;
 import Display.Transition.DisplayTransitionState;
 import Display.ViewportInfo;
+import java.awt.Color;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.logging.Logger;
@@ -203,7 +205,10 @@ public final class DisplayReconfigurationPipeline
             case DisplayCommand.SuspendRendering s     -> { executeSuspend(s);              return; }
             case DisplayCommand.ResumeRendering r      -> { executeResume(r);               return; }
             case DisplayCommand.ChangeBackground cb    -> { executeChangeBackground(cb);    return; }
+            case DisplayCommand.ChangeFillColor cfc    -> { executeChangeFillColor(cfc);    return; }
+            case DisplayCommand.ChangeBackgroundColor cbc -> { executeChangeBackgroundColor(cbc); return; }
             case DisplayCommand.ChangeResolution cr    -> { executeChangeResolution(cr);    return; }
+            case DisplayCommand.ChangeRenderResolution crr -> { executeChangeRenderResolution(crr); return; }
             default -> {}
         }
         executeFullPipeline(command);
@@ -237,6 +242,63 @@ public final class DisplayReconfigurationPipeline
         surfacePublisher.publishBackground(this.background);
         LOG.info("Pipeline: background changed to " + cmd.background());
     }
+    
+    // ── ChangeFillColor ───────────────────────────────────────────────────────
+
+    /**
+     * Actualiza el color de relleno de las barras letterbox/pillarbox.
+     *
+     * Actualiza el ViewportManager con el nuevo fillColor y recalcula el viewport
+     * para que las nuevas FillAreas tengan el color correcto. No reconstruye la BS.
+     *
+     * EDT únicamente.
+     */
+    private void executeChangeFillColor(DisplayCommand.ChangeFillColor cmd) {
+        Color requestedColor = cmd.fillColor();
+        viewportManager.setFillColor(requestedColor);
+        
+        // Actualizar también el background del Canvas para que coincida
+        backend.setCanvasBackground(requestedColor);
+        
+        LOG.info("Pipeline: fill color change requested: " + 
+            String.format("RGB(%d,%d,%d)", requestedColor.getRed(), requestedColor.getGreen(), requestedColor.getBlue()));
+        
+        // Recalcular el viewport con las dimensiones actuales
+        DisplaySnapshot snapshot = backend.readSnapshot();
+        if (snapshot != null && snapshot.hasValidDimensions()) {
+            viewportManager.onResize(snapshot.canvasWidth(), snapshot.canvasHeight());
+            
+            // Verificar que el color se aplicó correctamente
+            ViewportInfo vp = viewportManager.getViewport();
+            if (vp != null && !vp.fillAreas.isEmpty()) {
+                Color actualColor = vp.fillAreas.get(0).color;
+                LOG.info("Pipeline: fill color applied: " + 
+                    String.format("RGB(%d,%d,%d)", actualColor.getRed(), actualColor.getGreen(), actualColor.getBlue()));
+            }
+        }
+    }
+    
+    // ── ChangeBackgroundColor ─────────────────────────────────────────────────
+
+    /**
+     * Actualiza el color de fondo del framebuffer virtual.
+     *
+     * Actualiza el background del framebuffer sin reconstruir la BS.
+     * El nuevo color se aplica desde el próximo frame.
+     *
+     * EDT únicamente.
+     */
+    private void executeChangeBackgroundColor(DisplayCommand.ChangeBackgroundColor cmd) {
+        Color requestedColor = cmd.backgroundColor();
+        
+        // Crear un nuevo background con el color seleccionado
+        DisplayBackground newBackground = new SolidColorBackground(requestedColor);
+        this.background = newBackground;
+        surfacePublisher.publishBackground(newBackground);
+        
+        LOG.info("Pipeline: background color changed to " + 
+            String.format("RGB(%d,%d,%d)", requestedColor.getRed(), requestedColor.getGreen(), requestedColor.getBlue()));
+    }
 
     // ── ChangeResolution ──────────────────────────────────────────────────────
 
@@ -263,6 +325,8 @@ public final class DisplayReconfigurationPipeline
         int newW = cmd.resolution().width;
         int newH = cmd.resolution().height;
 
+        LOG.info("Pipeline: executeChangeResolution START - current scaling mode: " + viewportManager.getScalingMode());
+        
         // Actualizar resolución virtual en SurfaceBuilder y ViewportManager
         surfaceBuilder.onVirtualResolutionChanged(newW, newH);
         viewportManager.onVirtualResolutionChanged(newW, newH);
@@ -271,6 +335,23 @@ public final class DisplayReconfigurationPipeline
         onVirtualResolutionChanged.accept(newW, newH);
 
         LOG.info("Pipeline: virtual resolution changed to " + cmd.resolution());
+        LOG.info("Pipeline: current scaling mode AFTER update: " + viewportManager.getScalingMode());
+        
+        // Forzar recálculo del viewport con las dimensiones actuales
+        // Esto garantiza que las FillAreas se regeneran con el fillColor actual
+        DisplaySnapshot snapshot = backend.readSnapshot();
+        if (snapshot != null && snapshot.hasValidDimensions()) {
+            boolean changed = viewportManager.onResize(snapshot.canvasWidth(), snapshot.canvasHeight());
+            LOG.fine("Pipeline: viewport recalculated after resolution change (changed=" + changed + ")");
+            
+            // Log del viewport resultante para debug
+            ViewportInfo vp = viewportManager.getViewport();
+            if (vp != null && !vp.fillAreas.isEmpty()) {
+                Color fillColor = vp.fillAreas.get(0).color;
+                LOG.info("Pipeline: FillAreas color after resolution change: " + 
+                    String.format("RGB(%d,%d,%d)", fillColor.getRed(), fillColor.getGreen(), fillColor.getBlue()));
+            }
+        }
 
         // En modo windowed, redimensionar la ventana para que coincida con la resolución
         // Esto provoca un ResizeCanvas que reconstruirá la surface con las nuevas dimensiones
@@ -278,6 +359,61 @@ public final class DisplayReconfigurationPipeline
         if (!currentMode.isFullscreen()) {
             backend.requestResizeWindowedCanvas(newW, newH);
             LOG.info("Pipeline: windowed canvas resize requested to " + newW + "x" + newH);
+        } else {
+            // ✅ EN FULLSCREEN: Forzar reconstrucción inmediata llamando al callback
+            // Esto garantiza que el nuevo scaling mode y resolución se apliquen de inmediato
+            LOG.info("Pipeline: fullscreen mode - forcing immediate BufferStrategy recreation");
+            onBuildFailed.run();
+        }
+    }
+
+    // ── ChangeRenderResolution ────────────────────────────────────────────────
+
+    /**
+     * Cambia la resolución de renderizado SIN afectar el FOV.
+     *
+     * Este método actualiza SOLO el tamaño del framebuffer (calidad de renderizado)
+     * sin notificar a los listeners (GameCamera, WorldManager, GameState).
+     * Esto permite cambiar la calidad visual sin alterar el campo de visión
+     * ni la posición de los elementos UI.
+     *
+     * Diferencias con executeChangeResolution():
+     *   - NO llama onVirtualResolutionChanged.accept() → FOV permanece fijo
+     *   - Actualiza SurfaceBuilder y ViewportManager → cambia tamaño del framebuffer
+     *   - Fuerza reconstrucción del BufferStrategy → aplica nuevo tamaño inmediatamente
+     *
+     * EN MODO WINDOWED: redimensiona la ventana al nuevo tamaño.
+     * EN MODO FULLSCREEN: fuerza reconstrucción inmediata del BufferStrategy.
+     *
+     * EDT únicamente.
+     */
+    private void executeChangeRenderResolution(DisplayCommand.ChangeRenderResolution cmd) {
+        int newW = cmd.width();
+        int newH = cmd.height();
+
+        LOG.info("Pipeline: executeChangeRenderResolution START - new size: " + newW + "x" + newH);
+        
+        // Actualizar resolución en SurfaceBuilder Y ViewportManager
+        surfaceBuilder.onVirtualResolutionChanged(newW, newH);
+        viewportManager.onVirtualResolutionChanged(newW, newH);
+
+        LOG.info("Pipeline: render resolution updated to " + newW + "x" + newH);
+        
+        // Forzar recálculo del viewport con las dimensiones actuales
+        DisplaySnapshot snapshot = backend.readSnapshot();
+        if (snapshot != null && snapshot.hasValidDimensions()) {
+            viewportManager.onResize(snapshot.canvasWidth(), snapshot.canvasHeight());
+        }
+
+        // En modo windowed, redimensionar la ventana para que coincida con la nueva resolución
+        DisplayMode currentMode = getCurrentState().mode;
+        if (!currentMode.isFullscreen()) {
+            backend.requestResizeWindowedCanvas(newW, newH);
+            LOG.info("Pipeline: windowed canvas resize requested to " + newW + "x" + newH);
+        } else {
+            // EN FULLSCREEN: Forzar reconstrucción inmediata del BufferStrategy
+            LOG.info("Pipeline: fullscreen mode - forcing immediate BufferStrategy recreation");
+            onBuildFailed.run();
         }
     }
 
@@ -399,6 +535,15 @@ public final class DisplayReconfigurationPipeline
                 surfacePublisher.openGate();
                 LOG.fine("Pipeline: ResizeCanvas — viewport unchanged, gate reopened");
                 return;
+            }
+            
+            // Log del viewport después del resize para debug
+            ViewportInfo vp = viewportManager.getViewport();
+            LOG.info("Pipeline: ResizeCanvas - scaling mode: " + viewportManager.getScalingMode());
+            if (vp != null && !vp.fillAreas.isEmpty()) {
+                Color fillColor = vp.fillAreas.get(0).color;
+                LOG.info("Pipeline: ResizeCanvas - FillAreas color: " + 
+                    String.format("RGB(%d,%d,%d)", fillColor.getRed(), fillColor.getGreen(), fillColor.getBlue()));
             }
             
             // NO cambiar la resolución virtual - permanece fija
@@ -611,6 +756,12 @@ public final class DisplayReconfigurationPipeline
                 throw new IllegalStateException("ChangeResolution should not reach applyRequest()");
             }
 
+            case DisplayCommand.ChangeRenderResolution ignored -> {
+                // ChangeRenderResolution es manejado por executeChangeRenderResolution() antes de
+                // llegar aquí. Si llega a applyRequest(), es un error de programación.
+                throw new IllegalStateException("ChangeRenderResolution should not reach applyRequest()");
+            }
+
             case DisplayCommand.ChangeMonitor cmd ->
                 fullscreenManager.setMonitor(cmd.monitorIndex());
 
@@ -624,6 +775,18 @@ public final class DisplayReconfigurationPipeline
                 // ChangeBackground es manejado por executeChangeBackground() antes de
                 // llegar aquí. Si llega a applyRequest(), es un error de programación.
                 throw new IllegalStateException("ChangeBackground should not reach applyRequest()");
+            }
+            
+            case DisplayCommand.ChangeFillColor cmd -> {
+                // ChangeFillColor es manejado por executeChangeFillColor() antes de
+                // llegar aquí. Si llega a applyRequest(), es un error de programación.
+                throw new IllegalStateException("ChangeFillColor should not reach applyRequest()");
+            }
+            
+            case DisplayCommand.ChangeBackgroundColor cmd -> {
+                // ChangeBackgroundColor es manejado por executeChangeBackgroundColor() antes de
+                // llegar aquí. Si llega a applyRequest(), es un error de programación.
+                throw new IllegalStateException("ChangeBackgroundColor should not reach applyRequest()");
             }
 
             case DisplayCommand.ResizeCanvas ignored ->
@@ -762,6 +925,9 @@ public final class DisplayReconfigurationPipeline
             case DisplayCommand.ChangeResolution ignored ->
                 DisplayTransitionState.CHANGING_RESOLUTION;
 
+            case DisplayCommand.ChangeRenderResolution ignored ->
+                throw new AssertionError("ChangeRenderResolution should not reach resolveTransition()");
+
             case DisplayCommand.ChangeMonitor ignored ->
                 DisplayTransitionState.CHANGING_MONITOR;
 
@@ -773,6 +939,12 @@ public final class DisplayReconfigurationPipeline
 
             case DisplayCommand.ChangeBackground ignored ->
                 throw new AssertionError("ChangeBackground should not reach resolveTransition()");
+
+            case DisplayCommand.ChangeFillColor ignored ->
+                throw new AssertionError("ChangeFillColor should not reach resolveTransition()");
+
+            case DisplayCommand.ChangeBackgroundColor ignored ->
+                throw new AssertionError("ChangeBackgroundColor should not reach resolveTransition()");
 
             case DisplayCommand.ResizeCanvas ignored ->
                 throw new AssertionError("ResizeCanvas should not reach resolveTransition()");

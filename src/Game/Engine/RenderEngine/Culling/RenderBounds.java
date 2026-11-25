@@ -55,16 +55,6 @@ public final class RenderBounds {
         return new RenderBounds(x, y, x + vw, y + vh);
     }
 
-    /**
-     * RenderBounds extendido con márgenes asimétricos.
-     * Permite ampliar el área de render en cualquier dirección.
-     *
-     * @param camera        cámara base
-     * @param extraLeft     píxeles extra hacia la izquierda
-     * @param extraTop      píxeles extra hacia arriba
-     * @param extraRight    píxeles extra hacia la derecha
-     * @param extraBottom   píxeles extra hacia abajo
-     */
     public static RenderBounds extended(GameCamera camera,
                                          double extraLeft,  double extraTop,
                                          double extraRight, double extraBottom) {

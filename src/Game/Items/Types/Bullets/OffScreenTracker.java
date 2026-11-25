@@ -104,12 +104,10 @@ public class OffScreenTracker {
      * @param deltaTime tiempo transcurrido desde el último frame (segundos)
      */
     public void update(Vector2D bulletPos, GameCamera camera, double deltaTime) {
-        // Si maxOffScreenTime es NEVER_DESTROY, no rastreamos nada
         if (maxOffScreenTime == NEVER_DESTROY) {
             return;
         }
 
-        // Verificar si el bullet está visible
         boolean isVisible = ViewportCuller.isVisible(
             bulletPos.getX(),
             bulletPos.getY(),
@@ -123,10 +121,8 @@ public class OffScreenTracker {
         );
 
         if (isVisible) {
-            // Dentro de cámara: resetear contador
             offScreenTime = 0.0;
         } else {
-            // Fuera de cámara: incrementar contador
             offScreenTime += deltaTime;
         }
     }

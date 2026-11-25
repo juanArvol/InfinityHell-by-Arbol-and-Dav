@@ -88,11 +88,6 @@ public class GameState implements State {
         this.settings = DebugGameSettings.getInstance();
         settings.setFpsEnabled(true);
 
-        // ── Registros globales de gameplay ────────────────────────────────────
-        // Todos los registros (WeaponType, BulletType, AmuletType) se inicializan
-        // automáticamente via static blocks cuando se cargan sus clases.
-        // No se necesita inicialización manual.
-
         // ── World (instancia directa, sin singleton) ──────────────────────────
         this.worldManager = new WorldManager(virtualWidth, virtualHeight, settings);
 
@@ -104,11 +99,6 @@ public class GameState implements State {
 
         // ── UI bootstrap: UIManager + HUDs ────────────────────────────────────
         this.uiManager = new UIManager(virtualWidth, virtualHeight);
-        // El cameraSupplier es lazy: evalúa la cámara del Engine cada frame.
-        // CrossHairHUD lo usa para convertir coordenadas de mundo → pantalla virtual.
-        // HRFC-001: la cámara ya viene de WorldManager.getCamera() (GameCamera),
-        // no de World.getCamera(). El supplier retorna siempre la misma instancia
-        // porque GameCamera es la entidad única del Engine.
         new UIBootstrap(uiManager, player,
                 worldManager::getCamera,
                 virtualWidth, virtualHeight);
@@ -124,13 +114,18 @@ public class GameState implements State {
      *
      * ── HRFC-DT-003: implementa State.onVirtualDimensionsChanged() ───────
      *
-     * @param newVirtualWidth nueva anchura virtual
-     * @param newVirtualHeight nueva altura virtual
+     * IMPORTANTE: Este método NO debe llamarse cuando solo cambia la resolución de renderizado.
+     * Solo se llama si hay un cambio REAL en el mundo lógico (ej: cambio de monitor).
+     * WorldManager y UIManager ya usan FOV fijo, así que NO deben recibir cambios de resolución.
+     *
+     * @param newVirtualWidth nueva anchura virtual (ignorada - ya no se usa)
+     * @param newVirtualHeight nueva altura virtual (ignorada - ya no se usa)
      */
     @Override
     public void onVirtualDimensionsChanged(int newVirtualWidth, int newVirtualHeight) {
-        worldManager.onVirtualResize(newVirtualWidth, newVirtualHeight);
-        uiManager.onResize(newVirtualWidth, newVirtualHeight);
+        // NO hacer nada - WorldManager y UIManager usan FOV fijo
+        // worldManager.onVirtualResize(...) <- NO llamar
+        // uiManager.onResize(...) <- NO llamar
     }
 
     // ── Lifecycle (State interface) ───────────────────────────────────────────
@@ -245,6 +240,16 @@ public class GameState implements State {
         if (settings.isFpsEnabled()) {
             fpsOverlay.draw(frame.getLayerGraphics(LayerIndex.OVERLAY), fpsPorSegundo);
         }
+    }
+
+    // ── Acceso a subsistemas ──────────────────────────────────────────────────
+    
+    /**
+     * Retorna el WorldManager para configuración inicial del FOV.
+     * Solo debe usarse en inicialización, no durante gameplay.
+     */
+    public WorldManager getWorldManager() {
+        return worldManager;
     }
 
     // ── FPS/UPS tracking ──────────────────────────────────────────────────────

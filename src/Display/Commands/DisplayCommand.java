@@ -90,11 +90,14 @@ public sealed interface DisplayCommand
             DisplayCommand.ExitFullscreen,
             DisplayCommand.SetDisplayMode,
             DisplayCommand.ChangeResolution,
+            DisplayCommand.ChangeRenderResolution,
             DisplayCommand.ChangeMonitor,
             DisplayCommand.RestoreWindow,
             DisplayCommand.RecreateBufferStrategy,
             DisplayCommand.ResizeCanvas,
             DisplayCommand.ChangeBackground,
+            DisplayCommand.ChangeFillColor,
+            DisplayCommand.ChangeBackgroundColor,
             DisplayCommand.SuspendRendering,
             DisplayCommand.ResumeRendering {
 
@@ -117,6 +120,15 @@ public sealed interface DisplayCommand
 
     // ── Comandos de configuración ─────────────────────────────────────────────
 
+    /**
+     * Cambia la resolución de renderizado sin afectar el FOV.
+     * Solo actualiza SurfaceBuilder y ViewportManager, NO notifica a listeners.
+     */
+    record ChangeRenderResolution(int width, int height) implements DisplayCommand {}
+
+    /**
+     * Cambia la resolución virtual completa del juego (afecta FOV).
+     */
     record ChangeResolution(Resolution resolution) implements DisplayCommand {}
 
     record ChangeMonitor(int monitorIndex) implements DisplayCommand {
@@ -163,6 +175,38 @@ public sealed interface DisplayCommand
     record ChangeBackground(DisplayBackground background) implements DisplayCommand {
         public ChangeBackground {
             if (background == null) throw new IllegalArgumentException("background cannot be null");
+        }
+    }
+    
+    // ── Comando de color de relleno ───────────────────────────────────────────
+
+    /**
+     * Cambia el color de las barras de relleno (letterbox / pillarbox).
+     *
+     * El pipeline actualiza el ViewportManager con el nuevo fillColor y
+     * recalcula el viewport para que las nuevas FillAreas tengan el color correcto.
+     * Colapsable: si se encolan varios seguidos, solo el último importa.
+     *
+     * @param fillColor nuevo color de relleno (no puede ser null)
+     */
+    record ChangeFillColor(java.awt.Color fillColor) implements DisplayCommand {
+        public ChangeFillColor {
+            if (fillColor == null) throw new IllegalArgumentException("fillColor cannot be null");
+        }
+    }
+    
+    /**
+     * Cambia el color de fondo del framebuffer virtual.
+     *
+     * El pipeline actualiza el background del framebuffer para que se limpie
+     * con el nuevo color antes de cada frame.
+     * Colapsable: si se encolan varios seguidos, solo el último importa.
+     *
+     * @param backgroundColor nuevo color de fondo (no puede ser null)
+     */
+    record ChangeBackgroundColor(java.awt.Color backgroundColor) implements DisplayCommand {
+        public ChangeBackgroundColor {
+            if (backgroundColor == null) throw new IllegalArgumentException("backgroundColor cannot be null");
         }
     }
 

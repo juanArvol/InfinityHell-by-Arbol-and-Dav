@@ -89,6 +89,7 @@ public final class GameCamera {
 
     // ── Dimensiones virtuales ─────────────────────────────────────────────────
 
+    /** Dimensiones virtuales del área de juego. */
     private int virtualWidth;
     private int virtualHeight;
 
@@ -145,25 +146,10 @@ public final class GameCamera {
         setBasePosition(targetX, targetY);
     }
 
-    /**
-     * Mueve la cámara directamente a la posición top-left indicada.
-     */
     public void moveTo(double x, double y) {
         setBasePosition(x, y);
     }
 
-    // ── Interpolación (lerp) ──────────────────────────────────────────────────
-
-    /**
-     * Suaviza la posición de la cámara hacia el centro del objetivo.
-     *
-     * Fórmula: pos = pos + (target - pos) * factor
-     * Con factor=0.1 y 30fps: alcanza ~96% en 1 segundo.
-     *
-     * @param worldX  posición X en mundo hacia la que centrar
-     * @param worldY  posición Y en mundo hacia la que centrar
-     * @param factor  velocidad de lerp [0.0, 1.0]; típicamente 0.05–0.15
-     */
     public void lerpCenterOn(double worldX, double worldY, float factor) {
         double targetX = worldX - virtualWidth  / (2.0 * zoom);
         double targetY = worldY - virtualHeight / (2.0 * zoom);
@@ -275,7 +261,8 @@ public final class GameCamera {
     // ── Actualización de resolución virtual ──────────────────────────────────
 
     /**
-     * Actualiza las dimensiones virtuales.
+     * Actualiza las dimensiones virtuales cuando DisplayManager cambia la resolución.
+     * 
      * Llamar cuando DisplayManager notifique un cambio de resolución virtual.
      */
     public void onVirtualResolutionChanged(int newVirtualWidth, int newVirtualHeight) {
@@ -294,56 +281,39 @@ public final class GameCamera {
      * No es necesario llamarlo desde código de gameplay.
      */
     public void commitFrame() {
-        // 1. Calcular estado acumulado de los modificadores
-        CameraState state = modifierStack.computeState(0.016); // Asume 60 FPS para legacy
+        CameraState state = modifierStack.computeState(0.016);
         lastModifierState = state;
 
-        // 2. Aplicar offsets de modificadores a la posición base
         double candidateX = x + state.offsetX;
         double candidateY = y + state.offsetY;
 
-        // 3. Aplicar zoom y rotación efectivos
         effectiveZoom     = zoom     * state.zoomDelta;
         effectiveRotation = rotation + state.rotationDelta;
 
-        // 4. Aplicar constraints en cadena priorizada
         var constrained = constraintList.apply(
             candidateX, candidateY,
             virtualWidth, virtualHeight,
             effectiveZoom,
-            0.016 // Asume 60 FPS para legacy
+            0.016
         );
 
         finalX = constrained.getX();
         finalY = constrained.getY();
         
-        // ── PIXEL-PERFECT v7.0: Snap final coordinates ────────────────────
-        // CRÍTICO: Redondear las coordenadas finales de la cámara garantiza
-        // que TODAS las conversiones world→screen resulten en enteros exactos.
-        // Esto elimina sub-pixel positioning que causa deformación en flip.
         finalX = Math.round(finalX);
         finalY = Math.round(finalY);
-        
     }
 
-    /**
-     * Aplica modifiers y constraints con deltaTime real.
-     * Versión preferida que recibe el tiempo de frame real.
-     */
     public void commitFrame(double deltaTime) {
-        // 1. Calcular estado acumulado de los modificadores
         CameraState state = modifierStack.computeState(deltaTime);
         lastModifierState = state;
 
-        // 2. Aplicar offsets de modificadores a la posición base
         double candidateX = x + state.offsetX;
         double candidateY = y + state.offsetY;
 
-        // 3. Aplicar zoom y rotación efectivos
         effectiveZoom     = zoom     * state.zoomDelta;
         effectiveRotation = rotation + state.rotationDelta;
 
-        // 4. Aplicar constraints en cadena priorizada
         var constrained = constraintList.apply(
             candidateX, candidateY,
             virtualWidth, virtualHeight,
@@ -354,7 +324,6 @@ public final class GameCamera {
         finalX = constrained.getX();
         finalY = constrained.getY();
         
-        // ── PIXEL-PERFECT v7.0: Snap final coordinates ────────────────────
         finalX = Math.round(finalX);
         finalY = Math.round(finalY);
     }
@@ -367,16 +336,20 @@ public final class GameCamera {
      * Usa finalX/finalY (ya con modificadores y constraints aplicados).
      *
      * La transformación convierte coordenadas de mundo a coordenadas de
-     * pantalla virtual aplicando en orden:
-     *   1. Translación (offset de cámara efectivo).
-     *   2. Zoom efectivo (base × zoomDelta de modificadores).
-     *   3. Rotación efectiva (base + rotationDelta de modificadores).
+     * framebuffer aplicando en orden:
+     *   1. Translación (offset de cámara)
+     *   2. Zoom efectivo
+     *   3. Rotación efectiva
      *
      * @return transformación de vista como AffineTransform (nueva instancia cada llamada).
      */
     public AffineTransform getViewTransform() {
         AffineTransform t = new AffineTransform();
 
+        // PASO 1: Translación de cámara
+        t.translate(-finalX, -finalY);
+
+        // PASO 2-3: Zoom y rotación (alrededor del centro)
         if (effectiveZoom != 1.0f || effectiveRotation != 0.0f) {
             double cx = virtualWidth  / 2.0;
             double cy = virtualHeight / 2.0;
@@ -386,7 +359,6 @@ public final class GameCamera {
             t.translate(-cx, -cy);
         }
 
-        t.translate(-finalX, -finalY);
         return t;
     }
 

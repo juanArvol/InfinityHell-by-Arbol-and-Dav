@@ -17,10 +17,7 @@ package Display.Settings;
  * INTEGER_SCALE – escala solo en factores enteros (1×, 2×, 3×…).
  *                 Para pixel art: elimina deformación de píxeles.
  *                 Puede dejar barras grandes en resoluciones no múltiplo exacto.
- *
- * PIXEL_PERFECT – igual que INTEGER_SCALE pero siempre ≥ 1× y siempre hacia abajo.
  *                 Garantiza que cada píxel virtual = N píxeles exactos.
- *                 Útil para juegos retro donde la pureza pixel es crítica.
  *
  * FREE_SCALE    – escala libre manteniendo aspect ratio, sin restricción entera.
  *                 Equivale al FIT anterior (alias semánticamente más claro).
@@ -61,11 +58,8 @@ public enum ScalingMode {
      */
     PILLARBOX,
 
-    /** Escala en factores enteros únicamente. */
+    /** Escala en factores enteros únicamente (1×, 2×, 3×...). */
     INTEGER_SCALE,
-
-    /** Escala entera hacia abajo (pixel-perfect). */
-    PIXEL_PERFECT,
 
     /** Escala libre sin restricción de aspect ratio. */
     FREE_SCALE,

@@ -123,6 +123,10 @@ public final class RenderFrame {
      * Devuelve el Graphics2D de la capa indicada, listo para dibujar.
      * La capa se crea la primera vez que se solicita (lazy).
      * El contexto devuelto NO debe ser dispuesto por el caller.
+     * 
+     * ⭐ CRÍTICO: Los layer buffers se crean con el tamaño del framebuffer virtual.
+     * Esto significa que se renderizan a la resolución configurada en settings,
+     * no a un FOV fijo. El escalado FOV→framebuffer se aplica en getViewTransform().
      */
     public Graphics2D getLayerGraphics(LayerIndex layer) {
         if (layer == LayerIndex.WORLD_BACKGROUND) {
@@ -137,6 +141,7 @@ public final class RenderFrame {
         }
 
         if (!layerBuffers.containsKey(layer)) {
+            // ⭐ Crear layer buffer con el tamaño del framebuffer virtual
             BufferedImage buf = new BufferedImage(
                 surface.getVirtualWidth(), surface.getVirtualHeight(),
                 BufferedImage.TYPE_INT_ARGB);

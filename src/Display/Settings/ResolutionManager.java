@@ -6,26 +6,32 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * ResolutionManager — gestiona resoluciones independientes para fullscreen y windowed.
+ * ResolutionManager — gestiona resoluciones compartidas para fullscreen y windowed.
  *
  * ── RESPONSABILIDAD ───────────────────────────────────────────────────────
- * Mantiene dos conjuntos de resoluciones independientes:
- *   - Resoluciones de fullscreen (resoluciones estándar: 720p, 1080p, 1440p, 4K)
- *   - Resoluciones de windowed (tamaños de ventana: 640x360, 1280x720, 1920x1080)
+ * Mantiene un único conjunto de resoluciones disponibles para ambos modos:
+ *   - Resoluciones predefinidas: 640x360, 960x540, 1280x720, 1920x1080, 2560x1440, 3840x2160
+ *   - Resolución "Nativa" adicional: detectada del monitor si NO está en la lista predefinida
+ *   - Tanto fullscreen como windowed pueden usar cualquiera de estas resoluciones
  *
  * Cada modo (fullscreen/windowed) recuerda su última resolución aplicada.
  * Al cambiar de modo, la ventana se abre en la resolución que tenía ese modo.
+ *
+ * ── RESOLUCIÓN "NATIVA" ───────────────────────────────────────────────────
+ * 
+ * Se agrega como opción adicional SOLO si:
+ *   - La resolución nativa del monitor NO está en la lista predefinida
+ *   - Proporciona una opción para pantallas con resoluciones no estándar
+ *   - Ejemplo: pantalla 1366x768, 1600x900, 2880x1620, etc.
  *
  * ── COMPORTAMIENTO ────────────────────────────────────────────────────────
  * 
  * Escenario de uso:
  * 1. Usuario inicia en fullscreen 1920x1080
- * 2. Usuario presiona F11 → modo windowed se abre en 1920x1080
- * 3. Usuario redimensiona ventana manualmente → resolución windowed cambia dinámicamente
- * 4. Usuario abre settings (F4) y cambia a 1280x720 en windowed
- * 5. Usuario presiona F11 → fullscreen vuelve a 1920x1080 (resolución guardada)
- * 6. Usuario en settings cambia fullscreen a 2560x1440
- * 7. Usuario presiona F11 → windowed vuelve a 1280x720 (última resolución windowed)
+ * 2. Usuario en settings cambia a 640x360 en fullscreen (ahora es posible!)
+ * 3. Usuario presiona F11 → modo windowed se abre en su última resolución
+ * 4. Usuario redimensiona ventana manualmente → resolución windowed cambia dinámicamente
+ * 5. Usuario presiona F11 → fullscreen vuelve a 640x360 (resolución guardada)
  *
  * ── RESIZE DINÁMICO ───────────────────────────────────────────────────────
  * En modo windowed, si el usuario redimensiona la ventana manualmente (drag),
@@ -38,19 +44,16 @@ import java.util.List;
 public final class ResolutionManager {
 
     // ── Resoluciones predefinidas ─────────────────────────────────────────
+    // Ahora fullscreen y windowed comparten las MISMAS resoluciones disponibles
+    // para que no haya limitaciones arbitrarias en fullscreen
 
-    private static final List<Resolution> FULLSCREEN_RESOLUTIONS = List.of(
+    private static final List<Resolution> AVAILABLE_RESOLUTIONS = List.of(
+        new Resolution(640, 360),     // Pequeña
+        new Resolution(960, 540),     // Media
         new Resolution(1280, 720),    // 720p HD
         new Resolution(1920, 1080),   // 1080p Full HD
         new Resolution(2560, 1440),   // 1440p QHD
         new Resolution(3840, 2160)    // 4K UHD
-    );
-
-    private static final List<Resolution> WINDOWED_RESOLUTIONS = List.of(
-        new Resolution(640, 360),     // Pequeña
-        new Resolution(960, 540),     // Media
-        new Resolution(1280, 720),    // HD
-        new Resolution(1920, 1080)    // Full HD
     );
 
     // ── Estado actual ─────────────────────────────────────────────────────
@@ -69,12 +72,12 @@ public final class ResolutionManager {
      * @param initialWindowedRes resolución inicial para windowed
      */
     public ResolutionManager(Resolution initialFullscreenRes, Resolution initialWindowedRes) {
-        this.currentFullscreenResolution = findClosestOrDefault(
-            initialFullscreenRes, FULLSCREEN_RESOLUTIONS, FULLSCREEN_RESOLUTIONS.get(1) // 1080p default
-        );
-        this.currentWindowedResolution = findClosestOrDefault(
-            initialWindowedRes, WINDOWED_RESOLUTIONS, WINDOWED_RESOLUTIONS.get(2) // 720p default
-        );
+        this.currentFullscreenResolution = initialFullscreenRes != null 
+            ? initialFullscreenRes 
+            : AVAILABLE_RESOLUTIONS.get(2); // 720p default
+        this.currentWindowedResolution = initialWindowedRes != null 
+            ? initialWindowedRes 
+            : AVAILABLE_RESOLUTIONS.get(2); // 720p default
     }
 
     // ── API pública ───────────────────────────────────────────────────────
@@ -135,16 +138,18 @@ public final class ResolutionManager {
 
     /**
      * Retorna todas las resoluciones disponibles para fullscreen.
+     * Incluye las predefinidas + resolución nativa si no está en la lista.
      */
     public List<Resolution> getAvailableFullscreenResolutions() {
-        return new ArrayList<>(FULLSCREEN_RESOLUTIONS);
+        return getAvailableResolutionsWithNative();
     }
 
     /**
      * Retorna todas las resoluciones disponibles para windowed.
+     * Incluye las predefinidas + resolución nativa si no está en la lista.
      */
     public List<Resolution> getAvailableWindowedResolutions() {
-        return new ArrayList<>(WINDOWED_RESOLUTIONS);
+        return getAvailableResolutionsWithNative();
     }
 
     /**
@@ -162,6 +167,41 @@ public final class ResolutionManager {
     }
 
     // ── Helpers ───────────────────────────────────────────────────────────
+
+    /**
+     * Retorna la lista de resoluciones disponibles incluyendo la nativa si aplica.
+     * Solo agrega la resolución nativa si NO está ya en la lista predefinida.
+     * La lista se ordena por tamaño (área en píxeles) de menor a mayor.
+     */
+    private List<Resolution> getAvailableResolutionsWithNative() {
+        List<Resolution> resolutions = new ArrayList<>(AVAILABLE_RESOLUTIONS);
+        
+        // Detectar resolución nativa del monitor
+        Resolution nativeRes = DisplayDetector.getPrimaryNativeResolution();
+        
+        // Solo agregar si NO está ya en la lista predefinida
+        boolean isAlreadyAvailable = false;
+        for (Resolution res : AVAILABLE_RESOLUTIONS) {
+            if (res.width == nativeRes.width && res.height == nativeRes.height) {
+                isAlreadyAvailable = true;
+                break;
+            }
+        }
+        
+        if (!isAlreadyAvailable) {
+            // Agregar la resolución nativa
+            resolutions.add(nativeRes);
+        }
+        
+        // Ordenar por área (width * height) de menor a mayor
+        resolutions.sort((r1, r2) -> {
+            int area1 = r1.width * r1.height;
+            int area2 = r2.width * r2.height;
+            return Integer.compare(area1, area2);
+        });
+        
+        return resolutions;
+    }
 
     /**
      * Encuentra la resolución más cercana en la lista, o retorna el default.

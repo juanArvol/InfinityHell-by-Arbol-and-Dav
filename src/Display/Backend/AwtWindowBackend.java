@@ -359,6 +359,23 @@ public final class AwtWindowBackend {
 
     /** Último snapshot leído. Thread-safe (volatile read). Null antes de init(). */
     public DisplaySnapshot getLastSnapshot() { return lastSnapshot; }
+    
+    /**
+     * Actualiza el color de fondo del Canvas.
+     * Se usa cuando se cambia el fillColor en runtime para que el Canvas
+     * coincida con el color de las barras de relleno.
+     * EDT únicamente.
+     */
+    public void setCanvasBackground(Color color) {
+        assertEDT("setCanvasBackground");
+        if (canvas != null && color != null) {
+            canvas.setBackground(color);
+            LOG.info("AwtWindowBackend: canvas background updated to " + 
+                String.format("RGB(%d,%d,%d)", color.getRed(), color.getGreen(), color.getBlue()));
+        } else {
+            LOG.warning("AwtWindowBackend: setCanvasBackground called but canvas=" + (canvas != null) + " color=" + (color != null));
+        }
+    }
 
     // ── BufferStrategy ────────────────────────────────────────────────────────
 
@@ -526,6 +543,11 @@ public final class AwtWindowBackend {
         c.setMinimumSize(s.minimumWindowSize);
         if (s.maximumWindowSize != null) c.setMaximumSize(s.maximumWindowSize);
         if (s.cursor != null) c.setCursor(s.cursor);
+        
+        // Configurar el background del Canvas para que coincida con el fillColor
+        // Esto evita que se vea blanco cuando el Canvas es más grande que el contenido renderizado
+        c.setBackground(s.fillColor != null ? s.fillColor : Color.BLACK);
+        
         c.setFocusable(true);
         c.setIgnoreRepaint(true);
         return c;
